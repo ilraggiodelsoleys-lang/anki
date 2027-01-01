@@ -38,6 +38,25 @@ summary{cursor:pointer;padding:10px 0}
 #theme label{display:flex;gap:12px;align-items:center;min-height:46px;padding:6px 4px;border-bottom:1px solid var(--line)}
 #theme input{width:22px;height:22px;flex:none}
 #ok{color:var(--green);font-weight:700}
+html,body{height:100%}
+main{height:100%;display:flex;flex-direction:column;overflow-y:auto;padding:6px 10px}
+h1{display:none}
+#study{flex:1;min-height:0;display:flex;flex-direction:column}
+#study>*{flex:none}
+button,summary{line-height:1.3}
+button{min-height:44px;padding:6px 8px}
+summary{padding:6px 0;font-size:15px}
+.row{margin:3px 0;gap:6px;flex-wrap:nowrap}
+.sub{margin:2px 0;line-height:1.4}
+#count{text-align:right;font-size:12px}
+#study>#card{flex:1;min-height:140px;overflow-y:auto;display:flex;flex-direction:column;justify-content:flex-start;padding:10px 12px 14px 34px;line-height:1.6;margin:2px 0}
+#card>span{flex:none}
+#card::before{left:10px;top:14px;width:13px;height:13px}
+#a{margin-top:8px;padding-top:6px;font-size:18px}
+#e{margin-top:6px}
+.nav button{font-size:14px;padding:4px 2px}
+#study:has(#editor:not([hidden]))>#card{display:none}
+#load{flex:none}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
@@ -47,23 +66,27 @@ summary{cursor:pointer;padding:10px 0}
 <body>
 <main>
 <h1>暗記カード</h1>
-<p class="sub" id="ready">オフラインの準備中…</p>
 <section id="study" hidden>
   <details id="picker">
     <summary id="picked">テーマ：すべて</summary>
     <div class="row"><button id="clear">選択を解除（すべて出題）</button></div>
     <div id="theme" role="group" aria-label="テーマ"></div>
   </details>
-  <div class="row">
-    <button id="shuffle">シャッフル</button>
-  </div>
-  <div class="sub">チェックの数で絞る（複数選択可・未選択はすべて）</div>
-  <div class="row" id="filters"><button data-n="0" aria-pressed="false">0個</button><button data-n="1" aria-pressed="false">1個</button><button data-n="2" aria-pressed="false">2個</button><button data-n="3" aria-pressed="false">3個以上</button></div>
+  
+  
+  <div class="row" id="filters"><button data-n="0" aria-pressed="false">✓0</button><button data-n="1" aria-pressed="false">✓1</button><button data-n="2" aria-pressed="false">✓2</button><button data-n="3" aria-pressed="false">✓3以上</button></div>
   <p class="sub" id="count"></p>
   <button id="card"><span class="sub" id="t"></span><span id="q"></span><span id="a"></span><span id="e"></span></button>
   <div class="row"><button id="ok">正解（✓を付ける）</button></div>
-  <div class="row"><button id="undo">✓を1つ外す</button></div>
-  <div class="row"><button id="prev">前へ</button><button id="next">次へ</button></div>
+  <div class="row nav"><button id="prev">前へ</button><button id="undo">✓−1</button><button id="edit">編集</button><button id="shuffle">混ぜる</button><button id="next">次へ</button></div>
+  <div id="editor" hidden>
+    <label>問<textarea id="eq"></textarea></label>
+    <label>答え<textarea id="ea"></textarea></label>
+    <label>解説<textarea id="ee"></textarea></label>
+    <p class="sub" id="emsg" role="status"></p>
+    <div class="row"><button id="cancel">取り消す</button><button id="store">保存する</button></div>
+  </div>
+  
 </section>
 <details id="load" open>
   <summary>Excelの表を読み込む</summary>
@@ -72,6 +95,7 @@ summary{cursor:pointer;padding:10px 0}
   <p class="sub">または、Excelで範囲をコピーしてここに貼り付け</p>
   <textarea id="paste" aria-label="貼り付け欄"></textarea>
   <div class="row"><button id="usePaste">貼り付けた内容を読み込む</button></div>
+  <p class="sub" id="ready">オフラインの準備中…</p>
   <p id="msg" role="status"></p>
 </details>
 </main>
@@ -153,7 +177,10 @@ function build(){
   i=0;open=false;show();
 }
 function show(){
+  // 続きから再開できるように、位置と設定を毎回保存する
+  try{localStorage.setItem('ankiPos',JSON.stringify({sel:[...sel],checked:[...checked],order:list.map(c=>cards.indexOf(c)),i}))}catch(e){}
   $('study').hidden=!cards.length;
+  $('editor').hidden=true;$('edit').disabled=!list[i];
   const c=list[i];
   $('count').textContent=c?(i+1)+' / '+list.length+'枚':'0枚';
   $('t').textContent=c?c.t+'　'+(num(c)?'✓'.repeat(Math.min(num(c),3))+(num(c)>3?' '+num(c)+'個':''):'チェックなし'):'';
@@ -168,6 +195,22 @@ function mark(d){
   if(d<0){show();return}
   if(checked.size&&!checked.has(Math.min(num(c),3))){list.splice(i,1);if(i>=list.length)i=0;open=false;show()}else move(1);
 }
+let editing=null;
+$('edit').onclick=()=>{
+  editing=list[i];if(!editing)return;
+  $('eq').value=editing.q;$('ea').value=editing.a;$('ee').value=editing.e;$('emsg').textContent='';
+  $('editor').hidden=false;$('editor').scrollIntoView({behavior:'smooth'});
+};
+$('cancel').onclick=()=>show();
+$('store').onclick=()=>{
+  const q=$('eq').value.trim(),a=$('ea').value.trim();
+  if(!q||!a){$('emsg').textContent='問と答えは入力してください。';return}
+  const n=num(editing);delete marks[key(editing)];
+  editing.q=q;editing.a=a;editing.e=$('ee').value.trim();
+  if(n)marks[key(editing)]=n; // 問を直してもチェックを引き継ぐ
+  const ok=save();open=true;show();
+  if(!ok)$('count').textContent='この端末に保存できませんでした。';
+};
 $('card').onclick=()=>{open=!open;show()};
 $('next').onclick=()=>move(1);$('prev').onclick=()=>move(-1);
 $('ok').onclick=()=>mark(1);$('undo').onclick=()=>mark(-1);
@@ -177,7 +220,19 @@ for(const b of $('filters').children)b.onclick=()=>{
 };
 $('clear').onclick=()=>{themes();build()};
 $('shuffle').onclick=()=>{for(let j=list.length-1;j>0;j--){const k=Math.random()*(j+1)|0;[list[j],list[k]]=[list[k],list[j]]}i=0;open=false;show()};
-if(cards.length){$('load').open=false;themes();build()}
+if(cards.length){
+  $('load').open=false;
+  let st=null;try{st=JSON.parse(localStorage.getItem('ankiPos'))}catch(e){}
+  themes();
+  if(st){
+    sel=new Set(st.sel);picked();
+    [...new Set(cards.map(c=>c.t))].forEach((t,k)=>{$('theme').children[k].firstChild.checked=sel.has(t)});
+    for(const n of st.checked)checked.add(n);
+    for(const b of $('filters').children)b.setAttribute('aria-pressed',checked.has(+b.dataset.n));
+    list=st.order.map(n=>cards[n]).filter(Boolean);
+    i=Math.max(0,Math.min(st.i,list.length-1));show();
+  }else build();
+}
 </script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 navigator.storage&&navigator.storage.persist&&navigator.storage.persist();</script>
